@@ -1,0 +1,99 @@
+--- /usr/share/omarchy/shell/plugins/bar/widgets/Indicators.qml	2026-08-14 20:24:18.000000000 +0500
++++ /home/ayzrixsiev/.config/omarchy/plugins/ayzrixsiev.indicators/Indicators.qml	2026-08-23 11:16:35.402359867 +0500
+@@ -6,9 +6,9 @@
+ 
+ BarWidget {
+   id: root
+-  moduleName: "omarchy.indicators"
++  moduleName: "ayzrixsiev.indicators"
+ 
+-  readonly property var defaultIndicatorEntries: [ "Dictation", "ScreenRecording", "Reminder", "NightLight", "Dnd", "StayAwake" ]
++  readonly property var defaultIndicatorEntries: [ "Reminder", "Dnd" ]
+   readonly property var indicatorEntries: indicatorEntriesFromSettings(settings)
+   property var activeIndicatorIds: []
+   property var indicatorActiveStates: ({})
+@@ -17,6 +17,13 @@
+   readonly property bool alwaysShowIndicators: setting("alwaysShow", false) === true
+   readonly property bool revealInactiveIndicators: alwaysShowIndicators || indicatorAreaHovered || indicatorItemHovered || (bar && bar.centerSectionRevealHeld === true && bar.centerHoverRevealSuppressed !== true)
+ 
++  // The always-visible anchor. The drawer beside it holds the switches; this
++  // just gives the pointer something stable to land on and reports whether
++  // anything in there is currently on.
++  readonly property string anchorGlyph: "󰅶"
++  readonly property bool workModeActive: activeIndicatorIds.length > 0
++  readonly property string anchorTooltip: workModeActive ? "Work mode on" : "Work mode"
++
+   signal refreshRequested()
+ 
+   ListModel { id: activeIndicatorModel }
+@@ -159,14 +166,14 @@
+   onIndicatorEntriesChanged: syncActiveIndicatorOrder()
+ 
+   implicitWidth: root.vertical
+-    ? Math.max(activeVerticalBlock.implicitWidth, inactiveVerticalArea.implicitWidth)
+-    : activeHorizontalBlock.implicitWidth + inactiveHorizontalArea.implicitWidth
++    ? Math.max(verticalAnchor.implicitWidth, activeVerticalBlock.implicitWidth, inactiveVerticalArea.implicitWidth)
++    : horizontalAnchor.implicitWidth + activeHorizontalBlock.implicitWidth + inactiveHorizontalArea.implicitWidth
+   implicitHeight: root.vertical
+-    ? activeVerticalBlock.implicitHeight + inactiveVerticalArea.implicitHeight
+-    : Math.max(activeHorizontalBlock.implicitHeight, inactiveHorizontalArea.implicitHeight)
++    ? verticalAnchor.implicitHeight + activeVerticalBlock.implicitHeight + inactiveVerticalArea.implicitHeight
++    : Math.max(horizontalAnchor.implicitHeight, activeHorizontalBlock.implicitHeight, inactiveHorizontalArea.implicitHeight)
+ 
+   IpcHandler {
+-    target: "omarchy.indicators"
++    target: "ayzrixsiev.indicators"
+ 
+     function refresh(): void {
+       root.broadcast("refresh")
+@@ -194,6 +201,20 @@
+       onHoveredChanged: root.setIndicatorAreaHovered(hovered)
+     }
+ 
++    BarIconButton {
++      id: horizontalAnchor
++      bar: root.bar
++      text: root.anchorGlyph
++      tooltipText: root.anchorTooltip
++      active: root.workModeActive
++      useActiveColor: true
++      pressable: false
++      fontSize: Style.font.caption
++      horizontalMargin: 5
++      verticalPadding: 5
++      slotSize: Style.bar.statusSlot
++    }
++
+     Item {
+       id: inactiveHorizontalArea
+ 
+@@ -237,6 +258,20 @@
+       onHoveredChanged: root.setIndicatorAreaHovered(hovered)
+     }
+ 
++    BarIconButton {
++      id: verticalAnchor
++      bar: root.bar
++      text: root.anchorGlyph
++      tooltipText: root.anchorTooltip
++      active: root.workModeActive
++      useActiveColor: true
++      pressable: false
++      fontSize: Style.font.caption
++      horizontalMargin: 5
++      verticalPadding: 5
++      slotSize: Style.bar.statusSlot
++    }
++
+     Item {
+       id: inactiveVerticalArea
+ 
+@@ -431,7 +466,7 @@
+       id: indicatorSource
+ 
+       anchors.fill: parent
+-      source: indicatorSlot.indicatorId ? Qt.resolvedUrl("../indicators/" + indicatorSlot.indicatorId + ".qml") : ""
++      source: indicatorSlot.indicatorId ? Qt.resolvedUrl("indicators/" + indicatorSlot.indicatorId + ".qml") : ""
+       onLoaded: {
+         indicatorSlot.injectProps()
+         indicatorSlot.syncActiveState()

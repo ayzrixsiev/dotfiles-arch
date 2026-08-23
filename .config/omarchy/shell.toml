@@ -1,0 +1,7 @@
+# Machine-level Omarchy shell overrides. These win over whatever the current
+# theme ships, so they survive theme switches.
+
+[bar]
+# A little taller than the 26px default, so the waybar-style pills have the
+# same breathing room they had before.
+size-horizontal = 30
