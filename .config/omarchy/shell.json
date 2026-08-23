@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "idle": {
+    "screensaver": 600,
+    "lock": 720
+  },
+  "bar": {
+    "position": "top",
+    "transparent": false,
+    "centerAnchor": "omarchy.clock",
+    "layout": {
+      "left": [
+        { "id": "omarchy.workspaces" },
+        { "id": "omarchy.tray" },
+        { "id": "omarchy.weather" }
+      ],
+      "center": [
+        { "id": "omarchy.clock",
+          "format": "ddd, dd MMM · HH:mm",
+          "formatAlt": "dd MMMM yyyy · HH:mm",
+          "verticalFormat": "HH\n—\nmm" },
+        { "id": "omarchy.indicators" },
+        { "id": "omarchy.keyboard-layout" },
+        { "id": "omarchy.system-update" }
+      ],
+      "right": [
+        { "id": "omarchy.bluetooth" },
+        { "id": "omarchy.network" },
+        { "id": "cpu",
+          "type": "command",
+          "exec": "~/.config/omarchy/bar/scripts/cpu",
+          "interval": 5,
+          "onClick": "omarchy-launch-tui btop" },
+        { "id": "omarchy.power", "showPercentage": true },
+        { "id": "do",
+          "type": "command",
+          "text": "✓",
+          "tooltip": "Tasks\n\nSuper + D",
+          "onClick": "~/.local/bin/do" }
+      ]
+    }
+  },
+  "plugins": []
+}

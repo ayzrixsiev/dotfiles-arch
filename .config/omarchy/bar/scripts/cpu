@@ -1,0 +1,32 @@
+#!/bin/bash
+# CPU usage for the Omarchy bar, in the shape the waybar "cpu" module had.
+#
+# Each bar poll runs this fresh, so the reading is taken as a delta against the
+# previous run's snapshot rather than by sleeping between two samples. That
+# keeps the poll instant and makes the number cover exactly the poll interval.
+
+set -uo pipefail
+
+state="${XDG_RUNTIME_DIR:-/tmp}/omarchy-bar-cpu.state"
+
+read -r _ user nice system idle iowait irq softirq steal _ </proc/stat
+
+busy=$((user + nice + system + irq + softirq + steal))
+total=$((busy + idle + iowait))
+
+usage=0
+if [[ -r $state ]]; then
+  read -r prev_total prev_busy <"$state" || true
+  delta_total=$((total - ${prev_total:-0}))
+  delta_busy=$((busy - ${prev_busy:-0}))
+  # A counter reset (reboot) gives a negative delta; report 0 until the next poll.
+  if ((delta_total > 0 && delta_busy >= 0)); then
+    usage=$(((delta_busy * 100 + delta_total / 2) / delta_total))
+  fi
+fi
+
+printf '%s %s\n' "$total" "$busy" >"$state"
+
+((usage > 100)) && usage=100
+
+printf '{"text":"  %d%%","tooltip":"CPU %d%%"}\n' "$usage" "$usage"
