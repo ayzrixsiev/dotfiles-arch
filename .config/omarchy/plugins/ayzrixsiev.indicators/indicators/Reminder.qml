@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import qs.Ui
 
 BarIndicator {
@@ -14,6 +15,13 @@ BarIndicator {
   inactiveText: "󰢌"
   activeTooltipText: tooltip
   inactiveTooltipText: tooltip
+
+  // Roomier than BarIndicator's caption/statusSlot defaults so the bell
+  // glyph reads at a comfortable size and never crowds the pill edges.
+  fontSize: Style.font.body
+  horizontalMargin: 12
+  fixedWidth: vertical ? -1 : 44
+  interactive: true
 
   function refresh() {
     if (!jsonProc.running) jsonProc.running = true
@@ -30,6 +38,17 @@ BarIndicator {
   }
 
   Component.onCompleted: refresh()
+
+  // The omarchy-reminder script broadcasts refresh to the stock
+  // "omarchy.indicators" IPC target, which never reaches this clone. Poll so
+  // the indicator clears itself once a reminder fires and clicks never get
+  // stuck on a stale count.
+  Timer {
+    interval: 10000
+    running: true
+    repeat: true
+    onTriggered: root.refresh()
+  }
 
   Connections {
     target: root.indicatorHost

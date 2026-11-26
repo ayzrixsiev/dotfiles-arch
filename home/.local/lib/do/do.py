@@ -12,9 +12,19 @@ import json
 import os
 import sys
 import time
+import traceback
 import uuid
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
+
+
+# GTK's GPU renderers drop the top scanline of every glyph at this card's text
+# sizes, beheading capitals. Which monitor scale is in use decides whether it
+# lands: 1.2 rasterises clear of it, 1 does not. Cairo gets the same glyphs
+# right, and a card this small has no use for the GPU path anyway.
+os.environ.setdefault("GSK_RENDERER", "cairo")
 
 
 def _ensure_layer_shell_preload() -> None:
@@ -57,9 +67,16 @@ STYLE_FILE = Path(__file__).resolve().parent / "style.css"
 CARD_WIDTH = 450
 SHADOW_MARGIN = 18  # transparent gutter the card's drop shadow is drawn into
 LIST_MAX_HEIGHT = 344  # keeps the whole popup within ~400-500px tall
-# Waybar's own margin-right, so the card's right edge lines up with the bar's
-# (and so with the checkmark button, which is the last module in it).
-BAR_EDGE_GAP = 10
+# The bar's own side margin, so the card's left edge lines up with the bar's
+# (and so with the checkmark button, which sits in its left section).
+BAR_EDGE_GAP = 8
+# Drag reorder: how far a press has to travel before it counts as a drag
+# rather than a click, then the pointer distance from the scroller edge that
+# triggers autoscroll and how fast it scrolls once triggered.
+DRAG_THRESHOLD = 6
+AUTOSCROLL_ZONE = 34
+AUTOSCROLL_STEP = 9
+AUTOSCROLL_INTERVAL_MS = 25
 
 DEBUG = os.environ.get("DO_DEBUG") == "1"
 
@@ -184,8 +201,34 @@ class Store:
 
     # -- ordering ----------------------------------------------------------
 
+    def reorder(self, task_id: str, index: int) -> bool:
+        """Move an unfinished task to `index` within the active ordering.
+
+        Completed tasks keep their slots; only the relative order of the
+        unfinished ones changes. Returns False (and writes nothing) when the
+        move is impossible or a no-op.
+        """
+        task = self.get(task_id)
+        if task is None or task["done"]:
+            return False
+        active = [t for t in self.tasks if not t["done"]]
+        old = next((i for i, t in enumerate(active) if t["id"] == task_id), -1)
+        if old < 0:
+            return False
+        index = max(0, min(index, len(active) - 1))
+        if index == old:
+            return False
+        active.insert(index, active.pop(old))
+        pending = iter(active)
+        rebuilt = []
+        for item in self.tasks:
+            rebuilt.append(item if item["done"] else next(pending))
+        self.tasks = rebuilt
+        self.save()
+        return True
+
     def active(self) -> list[dict]:
-        """Oldest first, so newly captured tasks land at the bottom."""
+        """In manual order (drag or Alt + Up/Down); new tasks land at the bottom."""
         return [t for t in self.tasks if not t["done"]]
 
     def completed(self) -> list[dict]:
@@ -198,7 +241,12 @@ class Store:
 
 
 class TaskRow(Gtk.Box):
-    """One task: a round checkbox, an inline-editable title, a quiet delete."""
+    """One task: a round checkbox, an inline-editable title, a quiet delete.
+
+    A row draws itself and edits itself; it does not handle the pointer. The
+    list owns that (see Popup._init_pointer), because a drag has to outlive the
+    row leaving the flow. Alt + Up/Down is the keyboard path to a reorder.
+    """
 
     def __init__(self, task: dict, popup: "Popup") -> None:
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -248,16 +296,19 @@ class TaskRow(Gtk.Box):
         self.stack.add_named(self.entry, "edit")
         self.append(self.stack)
 
+        if not task["done"]:
+            self.grip = Gtk.Image.new_from_icon_name("list-drag-handle-symbolic")
+            self.grip.set_pixel_size(11)
+            self.grip.add_css_class("row-grip")
+            self.grip.set_tooltip_text("Drag to reorder")
+            self.append(self.grip)
+
         self.delete = Gtk.Button(focusable=False, valign=Gtk.Align.START)
         self.delete.add_css_class("row-delete")
         self.delete.set_child(Gtk.Image.new_from_icon_name("window-close-symbolic"))
         self.delete.set_tooltip_text("Delete task")
         self.delete.connect("clicked", lambda *_: self.popup.delete_task(self.task["id"]))
         self.append(self.delete)
-
-        click = Gtk.GestureClick()
-        click.connect("released", self._on_title_clicked)
-        self.label.add_controller(click)
 
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self._on_row_key)
@@ -304,10 +355,6 @@ class TaskRow(Gtk.Box):
         # Mouse path: hand focus back to the input so typing continues.
         self.popup.toggle_task(self.task["id"], refocus_input=True)
 
-    def _on_title_clicked(self, gesture: Gtk.GestureClick, n_press: int, x: float, y: float) -> None:
-        if n_press == 1:
-            self.start_edit()
-
     def _on_edit_key(self, _c: Gtk.EventControllerKey, keyval: int, _kc: int, _st: Gdk.ModifierType) -> bool:
         if keyval == Gdk.KEY_Escape:
             self.cancel_edit()
@@ -317,6 +364,8 @@ class TaskRow(Gtk.Box):
     def _on_row_key(self, _c: Gtk.EventControllerKey, keyval: int, _kc: int, state: Gdk.ModifierType) -> bool:
         if self.editing:
             return False
+        if self.popup.drag_row is not None:
+            return True  # a row is being carried; don't mutate the list under it
         if keyval in (Gdk.KEY_space, Gdk.KEY_KP_Space):
             self.popup.toggle_task(self.task["id"], refocus_input=False)
             return True
@@ -328,10 +377,102 @@ class TaskRow(Gtk.Box):
             # and there is no undo.
             self.popup.delete_task(self.task["id"])
             return True
+        if keyval in (Gdk.KEY_Up, Gdk.KEY_Down) and state & Gdk.ModifierType.ALT_MASK:
+            self.popup.move_task_relative(self, -1 if keyval == Gdk.KEY_Up else 1)
+            return True
         if keyval in (Gdk.KEY_Down, Gdk.KEY_Up):
             self.popup.move_focus(self, forward=keyval == Gdk.KEY_Down)
             return True
         return False
+
+
+class Shield(Gtk.Window):
+    """An invisible fullscreen surface that makes any click outside close the popup.
+
+    Layer surfaces only receive pointer input inside their own bounds, so a
+    click elsewhere just lands on whatever window is underneath and the popup
+    never knows. The shield sits directly below the popup (TOP vs OVERLAY),
+    catches those presses, and dismisses it - like any popover.
+    """
+
+    def __init__(self, on_press) -> None:
+        super().__init__()
+        self.on_press = on_press
+
+        self.add_css_class("do-shield")
+        LayerShell.init_for_window(self)
+        LayerShell.set_namespace(self, NAMESPACE)
+        LayerShell.set_layer(self, LayerShell.Layer.TOP)
+        for edge in (
+            LayerShell.Edge.TOP,
+            LayerShell.Edge.BOTTOM,
+            LayerShell.Edge.LEFT,
+            LayerShell.Edge.RIGHT,
+        ):
+            LayerShell.set_anchor(self, edge, True)
+        # -1: span the whole screen, ignoring the bar's reserved strip.
+        LayerShell.set_exclusive_zone(self, -1)
+        # Never touch keyboard input; the popup holds it exclusively.
+        LayerShell.set_keyboard_mode(self, LayerShell.KeyboardMode.NONE)
+
+        click = Gtk.GestureClick(button=0)
+        click.connect("pressed", self._on_press)
+        self.add_controller(click)
+        self.connect("close-request", self._on_close_request)
+
+    def _on_press(self, _gesture: Gtk.GestureClick, _n: int, _x: float, _y: float) -> None:
+        self.on_press()
+
+    def _on_close_request(self, _window: Gtk.Window) -> bool:
+        self.on_press()
+        return True
+
+
+class DragGeometry(NamedTuple):
+    """What a drag measures once, at the moment the row is picked up.
+
+    Row heights and the top of the active section cannot change while a row is
+    carried, so they are read once. Deriving the landing slot from these rather
+    than from live allocations is what keeps it steady: the gap widget moving
+    around can never feed back into the slot it is computed from.
+    """
+
+    slot: int  # the carried row's own index among the active rows
+    above: tuple[float, ...]  # heights of the active rows before it, in order
+    below: tuple[float, ...]  # heights of the active rows after it, in order
+    row_x: float  # the carried row's geometry, as grabbed
+    row_top: float
+    row_width: float
+    row_height: float
+    grab_y: float  # how far down the row the pointer took hold
+    scroll: float  # scroll position when the drag started
+
+
+def landing_slot(
+    slot: int, above: Sequence[float], below: Sequence[float], travel: float
+) -> int:
+    """Slot a row starting at `slot` lands in after moving `travel` pixels.
+
+    Counting the neighbours it has been dragged past - one is passed once the
+    row has travelled over half of that neighbour's height - rather than
+    reading off an absolute position keeps the answer anchored: no movement
+    means no change, whatever the rows around it happen to measure.
+    """
+    if travel > 0:
+        passed = 0.0
+        for height in below:
+            if travel < passed + height / 2:
+                break
+            passed += height
+            slot += 1
+    elif travel < 0:
+        passed = 0.0
+        for height in reversed(above):
+            if -travel < passed + height / 2:
+                break
+            passed += height
+            slot -= 1
+    return slot
 
 
 class Popup(Gtk.Window):
@@ -341,6 +482,23 @@ class Popup(Gtk.Window):
         super().__init__(application=app)
         self.store = store
         self.rows: list[TaskRow] = []
+        self.active_rows: list[TaskRow] = []  # the reorderable subset, in display order
+        self.shield: Shield | None = None  # set by DoApp after construction
+        # Drag state. While `drag_row` is set that row is hidden, a gap widget
+        # stands in the slot it would land in, and a snapshot of it floats
+        # under the pointer.
+        self.drag_row: TaskRow | None = None
+        self._drag_geometry: DragGeometry | None = None
+        self._drag_gap: Gtk.Widget | None = None
+        self._drag_ghost: TaskRow | None = None
+        self._drag_slot = 0  # where the gap sits, indexed among the other rows
+        self._drag_offset = 0.0  # how far the pointer has travelled since grab
+        self._autoscroll_id: int | None = None
+        # The press being followed, until it turns out to be a click or a drag.
+        self._press_row: TaskRow | None = None
+        self._press_target: Gtk.Widget | None = None
+        self._press_y = 0.0
+        self._dragging = False
 
         self.set_default_size(CARD_WIDTH + 2 * SHADOW_MARGIN, -1)
         self.set_resizable(False)
@@ -359,13 +517,13 @@ class Popup(Gtk.Window):
         LayerShell.init_for_window(self)
         LayerShell.set_namespace(self, NAMESPACE)
         LayerShell.set_layer(self, LayerShell.Layer.OVERLAY)
-        # Top-right, so it drops out of the checkmark button rather than the
+        # Top-left, so it drops out of the checkmark button rather than the
         # middle of the screen. Anchoring beats a computed x: it stays correct
         # on any resolution and follows the focused monitor.
         LayerShell.set_anchor(self, LayerShell.Edge.TOP, True)
-        LayerShell.set_anchor(self, LayerShell.Edge.RIGHT, True)
+        LayerShell.set_anchor(self, LayerShell.Edge.LEFT, True)
         LayerShell.set_margin(self, LayerShell.Edge.TOP, 0)
-        LayerShell.set_margin(self, LayerShell.Edge.RIGHT, 0)
+        LayerShell.set_margin(self, LayerShell.Edge.LEFT, 0)
         # Zero (not -1) means: don't reserve space, but stay clear of whatever
         # already does - i.e. sit directly under the top bar, whatever its height.
         LayerShell.set_exclusive_zone(self, 0)
@@ -380,10 +538,10 @@ class Popup(Gtk.Window):
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         outer.set_margin_top(SHADOW_MARGIN // 2)
         outer.set_margin_bottom(SHADOW_MARGIN)
-        outer.set_margin_start(SHADOW_MARGIN)
-        # Narrower on the right so the card lands flush with the bar's edge;
+        outer.set_margin_end(SHADOW_MARGIN)
+        # Narrower on the left so the card lands flush with the bar's edge;
         # the shadow points mostly downwards, so it loses little here.
-        outer.set_margin_end(BAR_EDGE_GAP)
+        outer.set_margin_start(BAR_EDGE_GAP)
 
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         card.add_css_class("card")
@@ -408,7 +566,12 @@ class Popup(Gtk.Window):
         self.scroller.add_css_class("list-scroll")
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.list.add_css_class("list")
-        self.scroller.set_child(self.list)
+        # The carried row's snapshot is drawn in this overlay: it sits above the
+        # list and shares its coordinate space, so placing it is just a margin.
+        self.drag_layer = Gtk.Overlay()
+        self.drag_layer.set_child(self.list)
+        self.scroller.set_child(self.drag_layer)
+        self._init_pointer()
         card.append(self.scroller)
 
         self.empty = Gtk.Label(label="Nothing to do")
@@ -437,15 +600,335 @@ class Popup(Gtk.Window):
         input_row.append(self.entry)
         card.append(input_row)
 
-        outer.append(card)
+        # Slides down from under the bar, right beneath the checkmark button,
+        # so the popup reads as dropping out of it.
+        self.revealer = Gtk.Revealer(
+            transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,
+            transition_duration=170,
+            reveal_child=False,
+        )
+        self.revealer.set_child(card)
+        outer.append(self.revealer)
         self.set_child(outer)
+
+    # -- pointer -----------------------------------------------------------
+
+    def _init_pointer(self) -> None:
+        """One capture-phase gesture on the list handles every press in it.
+
+        It lives on the list rather than on the rows for two reasons. A drag
+        has to keep receiving motion after the row it started on is taken out
+        of the flow, and GTK resets a widget's controllers the moment it is
+        unmapped - a row-owned gesture would die at the pickup. And capturing
+        at the list means the sequence is only claimed once the pointer has
+        travelled far enough to mean a reorder: below that the press is still
+        an ordinary click, so the checkbox and the delete button work as usual
+        and a click on a title opens its editor.
+        """
+        gesture = Gtk.GestureDrag()
+        gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        gesture.set_button(Gdk.BUTTON_PRIMARY)
+        gesture.connect("drag-begin", self._on_press_begin)
+        gesture.connect("drag-update", self._on_press_update)
+        gesture.connect("drag-end", self._on_press_end)
+        gesture.connect("cancel", self._on_press_cancel)
+        self.list.add_controller(gesture)
+
+    def _on_press_begin(self, _gesture: Gtk.GestureDrag, x: float, y: float) -> None:
+        # Coordinates are the list's own, which is also what the slot maths and
+        # the gap are measured in. Nothing happens until the press goes
+        # somewhere or comes back up.
+        target = self.list.pick(x, y, Gtk.PickFlags.DEFAULT)
+        self._press_target = target
+        self._press_row = target.get_ancestor(TaskRow) if target is not None else None
+        self._press_y = y
+        self._dragging = False
+
+    def _on_press_update(self, gesture: Gtk.GestureDrag, dx: float, dy: float) -> None:
+        try:
+            self._press_update(gesture, dx, dy)
+        except Exception:  # noqa: BLE001 - see _recover
+            self._recover("drag")
+
+    def _press_update(self, gesture: Gtk.GestureDrag, dx: float, dy: float) -> None:
+        if self._dragging:
+            self.update_drag(dy)
+            return
+        row = self._press_row
+        if row is None or row.editing or row.task["done"]:
+            # Nothing to carry: a completed row keeps its slot, and a row being
+            # edited needs its pointer for selecting text.
+            return
+        if max(abs(dx), abs(dy)) < DRAG_THRESHOLD:
+            return  # still near enough the press to be a click
+        if not self.begin_drag(row, self._press_y):
+            return  # nothing to reorder; leave the press as a click
+        # Past the threshold the sequence is ours. Claiming it cancels the
+        # gestures underneath, so the release cannot also act as a click.
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        self._dragging = True
+        self.update_drag(dy)
+
+    def _on_press_end(self, gesture: Gtk.GestureDrag, dx: float, dy: float) -> None:
+        try:
+            self._press_end(gesture, dx, dy)
+        except Exception:  # noqa: BLE001 - see _recover
+            self._recover("drop")
+
+    def _press_end(self, _gesture: Gtk.GestureDrag, dx: float, dy: float) -> None:
+        if self._dragging:
+            self._dragging = False
+            # Release commits the slot the gap is holding; there is no separate
+            # drop target to hit and no cancelled state to restore.
+            self.finish_drag()
+        elif max(abs(dx), abs(dy)) < DRAG_THRESHOLD and self._pressed_title():
+            self._press_row.start_edit()
+        self._press_row = self._press_target = None
+
+    def _on_press_cancel(self, _gesture: Gtk.GestureDrag, _sequence: Gdk.EventSequence) -> None:
+        # Taken away from us, by a button below claiming its own click or by
+        # the popup closing. Put the list back the way it was.
+        self._press_row = self._press_target = None
+        if not self._dragging:
+            return
+        self._dragging = False
+        self.cancel_drag()
+
+    def _recover(self, what: str) -> None:
+        """Never leave a half-carried row on screen.
+
+        PyGObject only prints an exception raised inside a signal handler, so
+        without this a failed drag would strand a hidden row, a gap and a ghost
+        until the popup was restarted - much worse than a reorder that did not
+        take. Print what went wrong and put the list back.
+        """
+        traceback.print_exc()
+        print(f"do: {what} failed; the list was put back", file=sys.stderr)
+        self._dragging = False
+        self._press_row = self._press_target = None
+        if self.drag_row is not None:
+            self.cancel_drag()
+
+    def _pressed_title(self) -> bool:
+        """Did the press land on a row's title, rather than on a control?"""
+        row = self._press_row
+        return row is not None and self._press_target in (row.label, row.stack, row)
+
+    # -- drag reorder ------------------------------------------------------
+    #
+    # A drag lifts the row out of the list: the row itself is hidden, a gap of
+    # exactly its height is inserted wherever a release would drop it, and a
+    # snapshot of it follows the pointer above the list. Nothing is written
+    # until the button comes back up.
+
+    def begin_drag(self, row: TaskRow, press_y: float) -> bool:
+        """Pick `row` up, held at list-space `press_y`.
+
+        False when there is nothing the row could be moved past.
+        """
+        if self.drag_row is not None or len(self.active_rows) < 2:
+            return False
+        geometry = self._measure_drag(row, press_y)
+        if geometry is None:  # not laid out yet; leave the press as a click
+            return False
+
+        self.drag_row = row
+        self._drag_geometry = geometry
+        self._drag_offset = 0.0
+        self._drag_slot = geometry.slot
+
+        self._drag_ghost = self._build_ghost(row, geometry)  # snapshot while visible
+        self._drag_gap = self._build_gap(geometry.row_height)
+        self.list.insert_child_after(self._drag_gap, self._sibling_before(self._drag_slot))
+        row.set_visible(False)
+
+        self._autoscroll_id = GLib.timeout_add(AUTOSCROLL_INTERVAL_MS, self._autoscroll_tick)
+        self._sync_drag()
+        log(f"drag begin: {row.task['title']!r} from {self._drag_slot}")
+        return True
+
+    def update_drag(self, offset: float) -> None:
+        """Feed the pointer's travel since the grab, in pixels."""
+        if self.drag_row is None:
+            return
+        self._drag_offset = offset
+        self._sync_drag()
+
+    def finish_drag(self) -> None:
+        """Release: the row takes the slot the gap has been holding."""
+        row, slot = self.drag_row, self._drag_slot
+        if row is None:
+            return
+        self._end_drag()
+        self.store.reorder(row.task["id"], slot)
+        # Rebuilt either way: even an unchanged order has a hidden row to restore.
+        self.refresh()
+        log(f"drag end: {row.task['title']!r} -> {slot}")
+
+    def cancel_drag(self) -> None:
+        """Put the list back untouched (Escape, or the popup closing mid-drag)."""
+        if self.drag_row is None:
+            return
+        self._end_drag()
+        self.refresh()
+        log("drag cancelled")
+
+    # -- drag internals ----------------------------------------------------
+
+    def _measure_drag(self, row: TaskRow, press_y: float) -> DragGeometry | None:
+        carried = self._bounds_in_list(row)
+        if carried is None:
+            return None
+        slot = self.active_rows.index(row)
+        heights = []
+        for other in self.active_rows:
+            if other is row:
+                continue
+            bounds = self._bounds_in_list(other)
+            if bounds is None:
+                return None
+            heights.append(bounds[3])
+        return DragGeometry(
+            slot=slot,
+            above=tuple(heights[:slot]),
+            below=tuple(heights[slot:]),
+            row_x=carried[0],
+            row_top=carried[1],
+            row_width=carried[2],
+            row_height=carried[3],
+            grab_y=press_y - carried[1],
+            scroll=self.scroller.get_vadjustment().get_value(),
+        )
+
+    def _bounds_in_list(self, widget: Gtk.Widget) -> tuple[float, float, float, float] | None:
+        """x, y, width, height of `widget` in the list's coordinate space."""
+        ok, rect = widget.compute_bounds(self.list)
+        if not ok:
+            return None
+        return rect.origin.x, rect.origin.y, rect.size.width, rect.size.height
+
+    def _sibling_before(self, slot: int) -> Gtk.Widget | None:
+        """The row the gap goes after, or None to put it at the very top."""
+        others = [r for r in self.active_rows if r is not self.drag_row]
+        return others[slot - 1] if 0 < slot <= len(others) else None
+
+    def _build_gap(self, height: float) -> Gtk.Widget:
+        """The space that opens up where the carried row will land."""
+        gap = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        gap.add_css_class("drop-gap")
+        # Exactly the room the row vacated, so nothing else shifts when it
+        # eventually takes this slot.
+        gap.set_size_request(-1, int(round(height)))
+        marker = Gtk.Box(hexpand=True, vexpand=True)
+        marker.add_css_class("drop-gap-marker")
+        gap.append(marker)
+        return gap
+
+    def _build_ghost(self, row: TaskRow, geometry: DragGeometry) -> TaskRow:
+        """The lifted copy of the row that follows the pointer.
+
+        A second real row rather than a snapshot of the first: it costs one
+        widget, and it stays sharp at any display scale, which a texture
+        rendered at one scale and composited at another does not.
+        """
+        ghost = TaskRow(row.task, self)
+        ghost.add_css_class("drag-ghost")
+        ghost.set_can_target(False)  # decoration only; never takes the pointer
+        ghost.set_can_focus(False)
+        ghost.set_focusable(False)
+        ghost.set_halign(Gtk.Align.START)
+        ghost.set_valign(Gtk.Align.START)
+        ghost.set_size_request(int(round(geometry.row_width)), int(round(geometry.row_height)))
+        ghost.set_margin_start(int(round(geometry.row_x)))
+        self.drag_layer.add_overlay(ghost)
+        return ghost
+
+    def _carried_top(self) -> float:
+        """List-space y of the carried row's top edge, right now.
+
+        The pointer is fixed to the screen, so anything the autoscroll moves
+        under it has to be added back in.
+        """
+        geometry = self._drag_geometry
+        drift = self.scroller.get_vadjustment().get_value() - geometry.scroll
+        return geometry.row_top + self._drag_offset + drift
+
+    def _sync_drag(self) -> None:
+        """Put the ghost under the pointer and the gap where a release lands."""
+        geometry = self._drag_geometry
+        if self.drag_row is None or geometry is None:
+            return
+        top = self._carried_top()
+        self._place_ghost(top, geometry)
+        self._move_gap(
+            landing_slot(geometry.slot, geometry.above, geometry.below, top - geometry.row_top)
+        )
+
+    def _place_ghost(self, top: float, geometry: DragGeometry) -> None:
+        if self._drag_ghost is None:
+            return
+        limit = max(self.list.get_height() - geometry.row_height, 0.0)
+        self._drag_ghost.set_margin_top(int(round(min(max(top, 0.0), limit))))
+
+    def _move_gap(self, slot: int) -> None:
+        if self._drag_gap is None or slot == self._drag_slot:
+            return
+        self.list.reorder_child_after(self._drag_gap, self._sibling_before(slot))
+        self._drag_slot = slot
+        log(f"drag slot: {slot}")
+
+    def _autoscroll_tick(self) -> bool:
+        """Scroll the list while the pointer rests near either edge."""
+        geometry = self._drag_geometry
+        if self.drag_row is None or geometry is None:
+            self._autoscroll_id = None
+            return GLib.SOURCE_REMOVE
+        adj = self.scroller.get_vadjustment()
+        limit = max(adj.get_upper() - adj.get_page_size(), 0.0)
+        if limit <= 0:  # everything fits; nowhere to scroll
+            return GLib.SOURCE_CONTINUE
+        pointer = self._carried_top() + geometry.grab_y - adj.get_value()
+        step = 0
+        if pointer < AUTOSCROLL_ZONE:
+            step = -AUTOSCROLL_STEP
+        elif pointer > self.scroller.get_height() - AUTOSCROLL_ZONE:
+            step = AUTOSCROLL_STEP
+        if step:
+            value = min(max(adj.get_value() + step, 0.0), limit)
+            if value != adj.get_value():
+                adj.set_value(value)
+                self._sync_drag()  # the pointer stood still; the content moved
+        return GLib.SOURCE_CONTINUE
+
+    def _end_drag(self) -> None:
+        """Take everything begin_drag put on screen back off. Idempotent."""
+        if self._autoscroll_id is not None:
+            GLib.source_remove(self._autoscroll_id)
+            self._autoscroll_id = None
+        if self._drag_gap is not None:
+            if self._drag_gap.get_parent() is self.list:
+                self.list.remove(self._drag_gap)
+            self._drag_gap = None
+        if self._drag_ghost is not None:
+            if self._drag_ghost.get_parent() is not None:
+                self.drag_layer.remove_overlay(self._drag_ghost)
+            self._drag_ghost = None
+        if self.drag_row is not None:
+            self.drag_row.set_visible(True)
+            self.drag_row = None
+        self._drag_geometry = None
+        self._drag_offset = 0.0
+        self._drag_slot = 0
 
     # -- rendering ---------------------------------------------------------
 
     def refresh(self, focus_task_id: str | None = None) -> None:
+        # Rebuilding under a carried row would strand the gap and the ghost.
+        self._end_drag()
         while (child := self.list.get_first_child()) is not None:
             self.list.remove(child)
         self.rows = []
+        self.active_rows = []
 
         active, completed = self.store.active(), self.store.completed()
 
@@ -477,6 +960,8 @@ class Popup(Gtk.Window):
         row = TaskRow(task, self)
         self.list.append(row)
         self.rows.append(row)
+        if not task["done"]:
+            self.active_rows.append(row)
 
     def focus_input(self) -> None:
         self.entry.grab_focus()
@@ -509,6 +994,19 @@ class Popup(Gtk.Window):
         self.store.remove(task_id)
         self.refresh()
 
+    # -- reordering --------------------------------------------------------
+
+    def move_task(self, task_id: str, index: int) -> None:
+        if self.store.reorder(task_id, index):
+            self.refresh(focus_task_id=task_id)
+
+    def move_task_relative(self, row: TaskRow, delta: int) -> None:
+        try:
+            i = self.active_rows.index(row)
+        except ValueError:
+            return
+        self.move_task(row.task["id"], i + delta)
+
     def move_focus(self, row: TaskRow, forward: bool) -> None:
         try:
             i = self.rows.index(row)
@@ -536,6 +1034,9 @@ class Popup(Gtk.Window):
 
     def _on_key(self, _c: Gtk.EventControllerKey, keyval: int, _kc: int, _st: Gdk.ModifierType) -> bool:
         if keyval == Gdk.KEY_Escape:
+            if self.drag_row is not None:
+                self.cancel_drag()  # drop the row back where it came from
+                return True
             focused = self.get_focus()
             row = focused.get_ancestor(TaskRow) if focused else None
             if isinstance(row, TaskRow) and row.editing:
@@ -547,10 +1048,10 @@ class Popup(Gtk.Window):
             return True
         return False
 
-    # Closing is deliberate only - Escape, Super + D, or the bar button. The
-    # exclusive keyboard grab means a click outside never reaches us, so there
-    # is no dependable click-away signal to hook; guessing at one would risk
-    # the popup vanishing mid-sentence.
+    # Closing is deliberate only - Escape, Super + D, the bar button, or a
+    # click anywhere outside (the Shield surface reports those). The exclusive
+    # keyboard grab keeps typing instant; the shield is what makes it feel
+    # like a popover rather than a modal.
 
     def _on_close_request(self, _window: Gtk.Window) -> bool:
         self.hide_popup()
@@ -566,23 +1067,57 @@ class Popup(Gtk.Window):
         self.store.load()  # pick up edits made while we were hidden
         self.entry.set_text("")
         self.refresh()
+        if self.shield is not None:
+            self.shield.present()
         self.present()
         self.focus_input()
         GLib.idle_add(self._after_present)
         log("shown")
 
     def _after_present(self) -> bool:
-        self.focus_input()
+        self.revealer.set_reveal_child(True)  # slide out from under the bar
         # Open at the top of the list; only adding a task scrolls to the bottom.
         self.scroller.get_vadjustment().set_value(0)
-        log("active =", self.is_active(), "focus =", type(self.get_focus()).__name__)
+        self._reassert_keyboard_focus()
+        return GLib.SOURCE_REMOVE
+
+    _FOCUS_RETRIES = 5
+    _FOCUS_RETRY_INTERVAL_MS = 60
+
+    def _reassert_keyboard_focus(self, attempt: int = 0) -> bool:
+        """Keep re-grabbing focus for a short window after mapping.
+
+        Hyprland hands an EXCLUSIVE layer surface its keyboard focus
+        asynchronously, tied to that surface's own configure/ack cycle. On a
+        lightly loaded system that finishes well within present()'s first
+        idle turn; right after login, with every autostart program competing
+        for CPU and disk, it can take noticeably longer - and a grab_focus()
+        issued too early is simply lost. The caret still blinks either way
+        (that part is pure GTK-side bookkeeping, not proof the compositor
+        agrees), and gtk4-layer-shell exposes no signal for genuine
+        keyboard-enter on this surface type to wait on instead. Spreading a
+        few retries over a short, bounded window is what closes that gap.
+        """
+        if not self.get_visible():
+            return GLib.SOURCE_REMOVE
+        self.focus_input()
+        if attempt < self._FOCUS_RETRIES:
+            GLib.timeout_add(
+                self._FOCUS_RETRY_INTERVAL_MS, self._reassert_keyboard_focus, attempt + 1
+            )
         return GLib.SOURCE_REMOVE
 
     def hide_popup(self) -> None:
+        self.cancel_drag()
         focused = self.get_focus()
         row = focused.get_ancestor(TaskRow) if focused else None
         if isinstance(row, TaskRow) and row.editing:
             row.commit_edit()
+        # Reset the reveal so the next open slides in again, and drop the
+        # shield so normal windows get their clicks back.
+        self.revealer.set_reveal_child(False)
+        if self.shield is not None:
+            self.shield.set_visible(False)
         self.set_visible(False)
         log("hidden")
 
@@ -623,6 +1158,7 @@ class DoApp(Gtk.Application):
         self._load_css()
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         self.popup = Popup(self, Store())
+        self.popup.shield = Shield(self.popup.hide_popup)
         self.hold()  # stay alive with no visible window
 
     def _load_css(self) -> None:

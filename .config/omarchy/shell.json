@@ -1,63 +1,60 @@
 {
   "bar": {
-    "centerAnchor": "omarchy.clock",
+    "background": "none",
+    "centerAnchor": "ayzrixsiev.clock",
+    "id": "ayzrixsiev.bar",
     "layout": {
-      "left": [
-        {
-          "id": "omarchy.workspaces"
-        },
-        {
-          "id": "ayzrixsiev.indicators",
-          "items": [
-            "Reminder",
-            "Dnd"
-          ]
-        },
-        {
-          "id": "do",
-          "type": "command",
-          "text": "✓",
-          "tooltip": "Tasks\n\nSuper + D",
-          "onClick": "~/.local/bin/do"
-        },
-        {
-          "id": "omarchy.tray"
-        }
-      ],
       "center": [
         {
-          "id": "omarchy.clock",
           "format": "ddd, dd MMM · HH:mm",
           "formatAlt": "dd MMMM yyyy · HH:mm",
+          "horizontalMargin": 14,
+          "id": "ayzrixsiev.clock",
           "verticalFormat": "HH\n—\nmm"
+        }
+      ],
+      "centerBegin": [],
+      "centerEnd": [],
+      "left": [
+        {
+          "fixedWidth": 44,
+          "horizontalMargin": 12,
+          "id": "do",
+          "onClick": "~/.local/bin/do",
+          "text": "✓",
+          "tooltip": "Tasks\n\nSuper + D",
+          "type": "command"
+        },
+        {
+          "horizontalMargin": 14,
+          "id": "ayzrixsiev.workspaces"
         }
       ],
       "right": [
         {
-          "id": "omarchy.keyboard-layout"
+          "horizontalMargin": 12,
+          "id": "ayzrixsiev.tray"
         },
         {
-          "id": "omarchy.bluetooth"
+          "horizontalMargin": 12,
+          "id": "ayzrixsiev.bluetooth"
         },
         {
-          "id": "omarchy.network"
+          "horizontalMargin": 12,
+          "id": "ayzrixsiev.network"
         },
         {
-          "id": "cpu",
-          "type": "command",
-          "exec": "~/.config/omarchy/bar/scripts/cpu",
-          "interval": 5,
-          "onClick": "omarchy-launch-tui btop"
+          "horizontalMargin": 12,
+          "id": "ayzrixsiev.agents"
         },
         {
-          "id": "omarchy.power",
+          "id": "ayzrixsiev.power",
           "showPercentage": true
         }
-      ]
+      ],
+      "tray": []
     },
-    "position": "top",
-    "transparent": true,
-    "id": "ayzrixsiev.bar"
+    "position": "top"
   },
   "idle": {
     "lock": 720,

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "ayzrixsiev.dnd",
+  "name": "My Notifications",
+  "version": "1.0.0",
+  "author": "Omarchy",
+  "description": "Do-not-disturb toggle for notifications",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "My Notifications",
+    "description": "Do-not-disturb toggle for notifications",
+    "category": "System",
+    "allowMultiple": false
+  }
+}

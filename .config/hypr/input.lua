@@ -19,6 +19,12 @@ hl.config({
     touchpad = {
       -- Natural (inverse) scrolling.
       natural_scroll = true,
+
+      -- Omarchy defaults this to true, which disables the bottom corner
+      -- button zones in favour of "click with N fingers" behaviour. Turn it
+      -- off so pressing the pad's lower area works like real buttons:
+      -- press = left click, lower-right = right click.
+      clickfinger_behavior = false,
     },
   },
 })

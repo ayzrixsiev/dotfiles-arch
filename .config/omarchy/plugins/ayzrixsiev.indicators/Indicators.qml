@@ -15,7 +15,14 @@ BarWidget {
   property bool indicatorAreaHovered: false
   property bool indicatorItemHovered: false
   readonly property bool alwaysShowIndicators: setting("alwaysShow", false) === true
-  readonly property bool revealInactiveIndicators: alwaysShowIndicators || indicatorAreaHovered || indicatorItemHovered || (bar && bar.centerSectionRevealHeld === true && bar.centerHoverRevealSuppressed !== true)
+  // Deliberately not keyed off bar.centerSectionRevealHeld: the bar's centre
+  // section is a full-width item, so that flag is set by the pointer touching
+  // *anywhere* on the bar and the drawer would open unbidden.
+  readonly property bool revealInactiveIndicators: alwaysShowIndicators || indicatorAreaHovered || indicatorItemHovered || revealHeld
+  // Opening the drawer widens this module and shifts what sits beside it, so
+  // the pointer can end up briefly over nothing on its way to a switch.
+  // Collapsing on that would make the switches unreachable — hold instead.
+  property bool revealHeld: false
 
   // The always-visible anchor. The drawer beside it holds the switches; this
   // just gives the pointer something stable to land on and reports whether
@@ -67,19 +74,18 @@ BarWidget {
     return result
   }
 
+  // Reveal/hover machinery removed: indicators are plain inline buttons now.
+  // Kept as no-ops so any leftover callers stay harmless.
+  function holdReveal() {
+  }
+
+  function releaseReveal() {
+  }
+
   function setIndicatorAreaHovered(hovered) {
-    indicatorAreaHovered = hovered
-    if (hovered) indicatorHideTimer.stop()
-    else indicatorHideTimer.restart()
   }
 
   function setIndicatorItemHovered(hovered) {
-    if (hovered) {
-      indicatorItemHovered = true
-      indicatorHideTimer.stop()
-    } else {
-      indicatorHideTimer.restart()
-    }
   }
 
   function hasIndicatorId(id) {
@@ -165,12 +171,8 @@ BarWidget {
 
   onIndicatorEntriesChanged: syncActiveIndicatorOrder()
 
-  implicitWidth: root.vertical
-    ? Math.max(verticalAnchor.implicitWidth, activeVerticalBlock.implicitWidth, inactiveVerticalArea.implicitWidth)
-    : horizontalAnchor.implicitWidth + activeHorizontalBlock.implicitWidth + inactiveHorizontalArea.implicitWidth
-  implicitHeight: root.vertical
-    ? verticalAnchor.implicitHeight + activeVerticalBlock.implicitHeight + inactiveVerticalArea.implicitHeight
-    : Math.max(horizontalAnchor.implicitHeight, activeHorizontalBlock.implicitHeight, inactiveHorizontalArea.implicitHeight)
+  implicitWidth: root.vertical ? root.barSize : horizontalIndicators.implicitWidth
+  implicitHeight: root.vertical ? verticalIndicators.implicitHeight : Math.max(horizontalIndicators.implicitHeight, root.barSize)
 
   IpcHandler {
     target: "ayzrixsiev.indicators"
@@ -180,71 +182,24 @@ BarWidget {
     }
   }
 
-  Timer {
-    id: indicatorHideTimer
-    interval: 120
-    onTriggered: {
-      if (!root.indicatorAreaHovered)
-        root.indicatorItemHovered = false
-    }
-  }
-
   Component.onCompleted: root.refreshRequested()
 
+  // Plain inline buttons: every configured indicator is always visible and
+  // clickable - no anchor glyph, no hover reveal, no flyout to lose. Rendered
+  // through the same IndicatorBlock path the old drawer used, with block
+  // "single" so BarIndicator neither filters nor overrides active state.
   Row {
     id: horizontalIndicators
 
     visible: !root.vertical
     spacing: 0
 
-    HoverHandler {
-      onHoveredChanged: root.setIndicatorAreaHovered(hovered)
-    }
-
-    BarIconButton {
-      id: horizontalAnchor
-      bar: root.bar
-      text: root.anchorGlyph
-      tooltipText: root.anchorTooltip
-      active: root.workModeActive
-      useActiveColor: true
-      pressable: false
-      fontSize: Style.font.caption
-      horizontalMargin: 5
-      verticalPadding: 5
-      slotSize: Style.bar.statusSlot
-    }
-
-    Item {
-      id: inactiveHorizontalArea
-
-      implicitWidth: root.revealInactiveIndicators ? inactiveHorizontalBlock.implicitWidth : 0
-      implicitHeight: Math.max(inactiveHorizontalBlock.implicitHeight, root.barSize)
-      width: implicitWidth
-      height: implicitHeight
-      clip: true
-
-      IndicatorBlock {
-        id: inactiveHorizontalBlock
-        anchors.verticalCenter: parent.verticalCenter
-        indicatorsModule: root
-        indicatorEntries: root.indicatorEntries
-        indicatorBlock: "inactive"
-        horizontal: true
-        reportActiveState: !root.vertical
-      }
-
-      HoverHandler {
-        onHoveredChanged: root.setIndicatorAreaHovered(hovered)
-      }
-    }
-
-    ActiveIndicatorBlock {
-      id: activeHorizontalBlock
+    IndicatorBlock {
+      anchors.verticalCenter: parent.verticalCenter
       indicatorsModule: root
-      indicatorModel: activeIndicatorModel
+      indicatorEntries: root.indicatorEntries
+      indicatorBlock: "single"
       horizontal: true
-      reportActiveState: !root.vertical
     }
   }
 
@@ -254,59 +209,13 @@ BarWidget {
     visible: root.vertical
     spacing: 0
 
-    HoverHandler {
-      onHoveredChanged: root.setIndicatorAreaHovered(hovered)
-    }
-
-    BarIconButton {
-      id: verticalAnchor
-      bar: root.bar
-      text: root.anchorGlyph
-      tooltipText: root.anchorTooltip
-      active: root.workModeActive
-      useActiveColor: true
-      pressable: false
-      fontSize: Style.font.caption
-      horizontalMargin: 5
-      verticalPadding: 5
-      slotSize: Style.bar.statusSlot
-    }
-
-    Item {
-      id: inactiveVerticalArea
-
-      implicitWidth: Math.max(inactiveVerticalBlock.implicitWidth, root.barSize)
-      implicitHeight: root.revealInactiveIndicators ? inactiveVerticalBlock.implicitHeight : 0
-      width: implicitWidth
-      height: implicitHeight
-      clip: true
-
-      IndicatorBlock {
-        id: inactiveVerticalBlock
-        anchors.horizontalCenter: parent.horizontalCenter
-        indicatorsModule: root
-        indicatorEntries: root.indicatorEntries
-        indicatorBlock: "inactive"
-        horizontal: false
-        reportActiveState: root.vertical
-      }
-
-      HoverHandler {
-        onHoveredChanged: root.setIndicatorAreaHovered(hovered)
-      }
-    }
-
-    ActiveIndicatorBlock {
-      id: activeVerticalBlock
+    IndicatorBlock {
+      anchors.horizontalCenter: parent.horizontalCenter
       indicatorsModule: root
-      indicatorModel: activeIndicatorModel
+      indicatorEntries: root.indicatorEntries
+      indicatorBlock: "single"
       horizontal: false
-      reportActiveState: root.vertical
     }
-  }
-
-  HoverHandler {
-    onHoveredChanged: root.setIndicatorAreaHovered(hovered)
   }
 
   component ActiveIndicatorBlock: Item {

@@ -7,6 +7,11 @@ window.do-window {
   color: #e6e7e9;
 }
 
+/* Invisible fullscreen click-catcher; never paints anything. */
+window.do-shield {
+  background: transparent;
+}
+
 .card {
   /* Fully opaque: at 96%, bright text behind the popup ghosts through. */
   background-color: #17181a;
@@ -75,7 +80,7 @@ window.do-window {
 
 .task-title {
   color: #dcdee1;
-  font-size: 13.5px;
+  font-size: 14px;
   padding: 1px 10px 1px 11px;
   min-height: 19px;
 }
@@ -138,7 +143,7 @@ entry.task-edit > text {
   margin: 0;
   caret-color: #dcdee1;
   color: #f0f1f2;
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
 entry.task-edit > text > selection {
@@ -170,6 +175,47 @@ entry.task-edit > text > selection {
   color: #d3d6da;
   background-color: rgba(255, 255, 255, 0.07);
   border-radius: 5px;
+}
+
+/* ---------- reorder affordance ---------- */
+
+/* Grip: appears with the delete button on hover/focus; drags start anywhere
+   on the row, this is just the visible hint. */
+.row-grip {
+  min-width: 16px;
+  min-height: 18px;
+  margin-top: 3px;
+  margin-right: 2px;
+  color: #6d737b;
+  opacity: 0;
+  transition: opacity 110ms ease;
+}
+
+.task-row:hover .row-grip,
+.task-row:focus-within .row-grip {
+  opacity: 1;
+}
+
+/* A carried row is hidden from the list and drawn as this floating copy,
+   lifted off the card so it reads as being held rather than sitting in place. */
+.drag-ghost {
+  border-radius: 9px;
+  background-color: #202226;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08) inset,
+    0 8px 20px rgba(0, 0, 0, 0.55);
+}
+
+/* The space the carried row would drop into: exactly its height, so the rows
+   around it settle into their final positions before the button comes up. */
+.drop-gap {
+  padding: 3px 0;
+}
+
+.drop-gap-marker {
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.028);
+  border: 1px dashed rgba(154, 161, 170, 0.3);
 }
 
 /* ---------- empty state ---------- */
@@ -210,7 +256,9 @@ entry.input > text {
   margin: 0;
   caret-color: #e6e7e9;
   color: #f0f1f2;
-  font-size: 13.5px;
+  /* Keep entry text on a whole pixel: a fractional size (13.5) makes GtkText
+     clip the top scanline off capitals once you start typing. */
+  font-size: 14px;
 }
 
 entry.input > text > placeholder {

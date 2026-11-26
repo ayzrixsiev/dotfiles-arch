@@ -14,6 +14,13 @@ BarIndicator {
   activeTooltipText: "Allow Notifications"
   inactiveTooltipText: "Silence Notifications"
 
+  // Roomier than BarIndicator's caption/statusSlot defaults so the bell
+  // glyph reads at a comfortable size and never crowds the pill edges.
+  fontSize: Style.font.body
+  horizontalMargin: 12
+  fixedWidth: vertical ? -1 : 44
+  interactive: true
+
   onPressed: function() {
     if (root.notificationService) {
       root.notificationService.setDoNotDisturb(!root.notificationService.doNotDisturb)

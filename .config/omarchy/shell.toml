@@ -1,7 +1,6 @@
-# Machine-level Omarchy shell overrides. These win over whatever the current
-# theme ships, so they survive theme switches.
+# Machine-level overrides layered on top of the active theme's shell.toml.
+# Survives theme switches; hot-reloads into omarchy-shell.
 
 [bar]
-# A little taller than the 26px default, so the waybar-style pills have the
-# same breathing room they had before.
-size-horizontal = 30
+# Shorter bar -> shorter pills -> more vertical space for windows.
+size-horizontal = 34

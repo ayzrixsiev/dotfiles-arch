@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell.Io
+import qs.Commons
 import qs.Ui
 
 BarIndicator {
@@ -40,4 +41,9 @@ BarIndicator {
       root.bar.run(root.recording ? "omarchy-capture-screenrecording --stop-recording" : "omarchy-menu toggle trigger.capture.screenrecord")
     }
   }
+
+  // Match the roomier sizing used by Dnd and Reminder.
+  fontSize: Style.font.bodySmall
+  horizontalMargin: 8
+  fixedWidth: vertical ? -1 : Style.bar.iconSlot
 }
