@@ -33,7 +33,6 @@ The pre-Quattro versions of these files are on the `pre-quattro` tag.
 | `.config/omarchy/shell.toml` | Machine-level shell overrides (bar height). |
 | `.config/omarchy/plugins/ayzrixsiev.bar/` | The bar, cloned and given waybar-style pills. |
 | `.config/omarchy/plugins/ayzrixsiev.indicators/` | The Work mode drawer. |
-| `patches/` | The diffs against stock, for re-applying after Omarchy updates. |
 | `.config/starship.toml` | Shell prompt. |
 | `home/.bashrc` | Shell setup. |
 | `home/.local/{bin,lib}/do` | The Do task popup (see below). |
@@ -49,7 +48,7 @@ rebuilt on Omarchy 4's Quickshell bar. Keeping the Omarchy bar rather than
 reinstalling waybar means the popup panels stay: clicking wifi, bluetooth or
 battery opens a real panel, and the clock opens a month calendar.
 
-![The bar](bar.png)
+![The bar](vibe.png)
 
 | Section | Pills |
 | --- | --- |
@@ -86,32 +85,6 @@ built-in widget.
 
 The tray is invisible while nothing is in it — that is the widget's own
 behavior, not a missing config.
-
-### Keeping the bar across Omarchy updates
-
-`.config/omarchy/plugins/ayzrixsiev.bar/` and `ayzrixsiev.indicators/` are
-clones of Omarchy's own plugins, so they do **not** pick up upstream
-improvements. Everything in them is stock except the diffs in `patches/`.
-
-After an Omarchy release that changes the bar, re-clone and re-apply:
-
-```bash
-omarchy plugin clone omarchy.bar
-omarchy plugin clone omarchy.indicators
-cd ~/.config/omarchy/plugins/ayzrixsiev.bar     && patch -p1 < ~/Main/Projects/dotfiles-arch/patches/bar.patch
-cd ~/.config/omarchy/plugins/ayzrixsiev.indicators && patch -p1 < ~/Main/Projects/dotfiles-arch/patches/indicators.patch
-omarchy restart shell
-```
-
-Two upstream bugs the patches work around, worth re-checking each release:
-
-- `omarchy plugin clone omarchy.bar` copies the whole bar directory, including
-  `widgets/`, which re-registers every stock widget id a second time and breaks
-  the bar. The clone must keep only `Bar.qml`, `BarModel.js` and `manifest.json`.
-- A third-party bar is mounted through a `Loader`, which constructs the
-  component before the host injects anything — so the stock `Bar.qml`'s
-  `required property omarchyPath / barWidgetRegistry / barConfig` abort
-  construction and the bar never loads. The patch makes those optional.
 
 ## Do — task popup
 
