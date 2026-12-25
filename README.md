@@ -73,8 +73,6 @@ Two things changed shape in Omarchy 4, and this repo follows them:
   **Omarchy shell** — one Quickshell process configured through a single
   `~/.config/omarchy/shell.json`.
 
-The pre-Quattro versions of these files are on the `pre-quattro` tag.
-
 ## Contents
 
 | Path | Purpose |
