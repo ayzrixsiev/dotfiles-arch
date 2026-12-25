@@ -1,6 +1,65 @@
 # Omarchy Dotfiles
 
-Personal configuration for [Omarchy](https://omarchy.org/) 4 ("Quattro").
+Personal configuration for [Omarchy](https://omarchy.org/) 4 ("Quattro"). One
+script turns a fresh Omarchy install into my setup.
+
+## Set up a new machine
+
+1. Install Omarchy, log in, and connect to the internet.
+2. Bring it up to date, then reboot if it asks you to:
+
+   ```bash
+   omarchy update
+   ```
+
+3. Open a terminal and run:
+
+   ```bash
+   git clone -b quattro https://github.com/ayzrixsiev/dotfiles-arch.git
+   cd dotfiles-arch
+   ./install.sh
+   ```
+
+   Type your password when `sudo` asks for it. To install my everyday apps and
+   dev tools too, run `./install.sh --apps` instead.
+
+4. Log out and back in.
+5. Set the weather city:
+
+   ```bash
+   omarchy weather location --set <city>
+   ```
+
+The `-b quattro` matters: that is the branch for Omarchy 4.
+
+### What the script does
+
+1. Installs what the setup needs: VS Code and the Do popup's libraries. With
+   `--apps`, also everything in `packages/apps.txt`.
+2. Copies `.config/` to `~/.config/` and `home/` to `~/`. Any file it would
+   change is first saved to `~/.local/state/dotfiles-backup/<timestamp>/`.
+3. Installs the VS Code extensions in `packages/vscode-extensions.txt` and makes
+   VS Code the default editor.
+4. Turns the screensaver off and hides Suspend from the system menu.
+5. Applies the Minimalistic Omarchy theme and reloads the bar and Hyprland.
+
+It ends with a list of anything that needs a look, and it is safe to run again.
+
+`monitors.lua` is written for one laptop (built-in 1920x1080 panel at 144 Hz), so
+the script skips it on any other screen and leaves Omarchy's default in place.
+
+### What you still do by hand
+
+Sign in to your apps, and set your Git name and email if the Omarchy installer
+didn't. Accounts, passwords, SSH keys and Do tasks are never stored here.
+
+### Undo
+
+Copy files back from the backup folder:
+
+```bash
+cp -a ~/.local/state/dotfiles-backup/<timestamp>/. ~/
+```
 
 ## Overview
 
@@ -22,24 +81,34 @@ The pre-Quattro versions of these files are on the `pre-quattro` tag.
 
 | Path | Purpose |
 | --- | --- |
-| `.config/hypr/monitors.lua` | Built-in panel at 1920x1080@144, scale 1.2 (a 1600x900 logical desktop). |
+| `install.sh` | The setup script. |
+| `packages/apps.txt` | Apps installed by `--apps`, one per line. |
+| `packages/vscode-extensions.txt` | VS Code extensions, one per line. |
+| `.config/omarchy/themes/minimalistic-omarchy/` | The theme and its wallpapers. |
+| `.config/omarchy/themed/shell.toml.tpl` | Shell color template: accent-colored selection in menus. |
+| `.config/omarchy/shell.json` | Bar layout and widgets, plus idle timings (12-minute lock). |
+| `.config/omarchy/shell.toml` | Machine-level shell overrides (bar height). |
+| `.config/omarchy/plugins/ayzrixsiev.*/` | The bar and its customized widgets. |
+| `.config/omarchy/bar/scripts/cpu` | CPU usage module, not in the current layout. |
+| `.config/hypr/monitors.lua` | Built-in panel at 1920x1080@144, scale 1; external displays mirror it. |
 | `.config/hypr/input.lua` | `us,ru` layouts on Alt+Shift, Caps Lock kept as Caps Lock, slower key repeat, natural scrolling. |
-| `.config/hypr/bindings.lua` | `Super + D` for the Do popup, `Super + Shift + T` for btop. |
-| `.config/hypr/looknfeel.lua` | Slide-down layer animation for the Do popup. |
+| `.config/hypr/bindings.lua` | `Super + D` for the Do popup, copy/paste keys that work in the Russian layout. |
+| `.config/hypr/looknfeel.lua` | Blur and shadows, slide-down animation for the Do popup. |
 | `.config/hypr/autostart.lua` | Keeps the Do popup resident. |
 | `.config/hypr/xdph.conf` | Screen sharing: default picker, tokens allowed by default. |
-| `.config/omarchy/shell.json` | Bar layout and widgets, plus the 10-minute screensaver / 12-minute lock idle timings. |
-| `.config/omarchy/bar/scripts/cpu` | CPU usage module for the bar. |
-| `.config/omarchy/shell.toml` | Machine-level shell overrides (bar height). |
-| `.config/omarchy/plugins/ayzrixsiev.bar/` | The bar, cloned and given waybar-style pills. |
-| `.config/omarchy/plugins/ayzrixsiev.indicators/` | The Work mode drawer. |
+| `.config/Code/User/` | VS Code settings and keybindings. |
 | `.config/starship.toml` | Shell prompt. |
 | `home/.bashrc` | Shell setup. |
 | `home/.local/{bin,lib}/do` | The Do task popup (see below). |
 
-Not tracked here, because Omarchy owns them and they are state rather than
-config: the current theme, the weather location (`omarchy weather location
---set <city>`), and the toggle flags under `~/.local/state/omarchy/toggles/`.
+## The theme
+
+Minimalistic Omarchy is a standalone copy of Tokyo Night with its own wallpapers
+and One Dark Pro Night Flat in VS Code. It lives in `~/.config/omarchy/themes/`,
+so Omarchy updates don't touch it.
+
+`Super + Ctrl + Space` opens the wallpaper picker. To add a wallpaper, drop it in
+`~/.config/omarchy/backgrounds/minimalistic-omarchy/`.
 
 ## The bar
 
@@ -48,43 +117,19 @@ rebuilt on Omarchy 4's Quickshell bar. Keeping the Omarchy bar rather than
 reinstalling waybar means the popup panels stay: clicking wifi, bluetooth or
 battery opens a real panel, and the clock opens a month calendar.
 
-![The bar](vibe.png)
-
 | Section | Pills |
 | --- | --- |
-| Left | workspaces · Work mode · Do · tray |
-| Center | clock only |
-| Right | keyboard layout · bluetooth · network · CPU · battery |
+| Left | Do · workspaces |
+| Center | clock |
+| Right | tray · bluetooth · network · agents · battery |
 
 `shell.json` is canonical once it exists — the shell does **not** deep-merge it
 with Omarchy's defaults, so new stock widgets in future releases will not appear
 on their own. `omarchy bar defaults` resets to the shipped layout.
 
-`shell.toml` is a machine-level override that wins over whatever the current
-theme ships and survives theme switches. It only raises the bar height so the
-pills have room.
-
-### Work mode
-
-The coffee-cup pill. Hovering it slides out two switches — reminders and
-notification silencing — dimmed until you turn one on, after which it stays
-visible so the bar shows what is active. The cup itself lights up while
-anything in there is on. Same drawer behavior as the tray chevron.
-
-It is a clone of `omarchy.indicators` restricted to those two switches, with an
-always-visible anchor added. Because the anchor is first in the row, its
-position never shifts while the drawer opens beside it.
-
-### Custom modules
-
-`cpu` and `do` are command modules declared inline in `bar.layout`. `cpu` prints
-Waybar-style JSON from `bar/scripts/cpu`, which diffs `/proc/stat` against the
-previous poll instead of sleeping. `do` is a static `✓` label with an `onClick`,
-so it runs no process at all. Both can be dragged around the bar like any
-built-in widget.
-
-The tray is invisible while nothing is in it — that is the widget's own
-behavior, not a missing config.
+The widgets are clones of Omarchy's own, so a large Omarchy update can break
+them. If the bar misbehaves, compare them with
+`/usr/share/omarchy/shell/plugins/`.
 
 ## Do — task popup
 
@@ -118,22 +163,5 @@ Tasks are stored as JSON in `~/.local/share/do/tasks.json` — that is your own
 data, so it lives outside this repository and is never overwritten by the
 install script.
 
-Requires `gtk4`, `gtk4-layer-shell` and `python-gobject`; `install.sh` tells you
-if any are missing.
-
-## Installation
-
-```bash
-git clone https://github.com/ayzrixsiev/dotfiles-arch.git
-cd dotfiles-arch
-./install.sh
-```
-
-Then:
-
-```bash
-hyprctl reload        # Hyprland picks up ~/.config/hypr/*.lua
-hyprctl configerrors  # should print nothing
-```
-
-The Omarchy shell hot-reloads `shell.json` on save, so the bar updates itself.
+Requires `gtk4`, `gtk4-layer-shell` and `python-gobject`; `install.sh` installs
+them.

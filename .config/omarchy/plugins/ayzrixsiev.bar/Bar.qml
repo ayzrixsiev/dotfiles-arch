@@ -3090,7 +3090,7 @@ Item {
       property var heldTarget: null
       property real pressedX: 0
       property real pressedY: 0
-      readonly property bool canReorder: root.shell && typeof root.shell.mutateShellConfig === "function"
+      readonly property bool canReorder: false // drag-to-reorder/remove disabled by user request
       readonly property real dragThreshold: Style.space(4)
 
       anchors.fill: parent

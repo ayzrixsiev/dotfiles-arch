@@ -1,0 +1,50 @@
+// Place your key bindings in this file to override the defaults
+[
+    {
+        "key": "ctrl+[Backquote]",
+        "command": "workbench.action.terminal.toggleTerminal"
+    },
+    // Paste in the integrated terminal with Ctrl+V.
+    //
+    // VS Code's bundled default binds terminal paste to Ctrl+V on Windows and
+    // macOS, but on Linux it ships `linux: { primary: Ctrl+Shift+V }` with no
+    // Ctrl+V binding at all. Unbound, Ctrl+V is forwarded straight to the shell,
+    // where readline maps \C-v to `quoted-insert`: the first press silently arms
+    // it and the next one inserts a literal ^V, repeating.
+    //
+    // Hyprland's SUPER+V (~/.config/hypr/bindings.lua) translates to Ctrl+V for
+    // every non-terminal window, and VS Code is a non-terminal window that
+    // happens to contain a terminal -- so the universal paste chord died here
+    // and only here. Binding it completes VS Code's keymap; the command is
+    // already in the default `terminal.integrated.commandsToSkipShell` list, so
+    // VS Code consumes the chord instead of forwarding it to the shell.
+    {
+        "key": "ctrl+v",
+        "command": "workbench.action.terminal.paste",
+        "when": "terminalFocus"
+    },
+    // Copy in the integrated terminal with Ctrl+C -- without breaking SIGINT.
+    //
+    // Same gap as paste above: VS Code's default for copySelection is
+    // Ctrl+Shift+C (primary 3105) with no linux override, so Ctrl+C reaches the
+    // shell and interrupts the running command instead of copying.
+    //
+    // The `when` clause is VS Code's own default precondition for this command,
+    // just moved onto the chord the desktop actually sends. It matches ONLY
+    // while text is selected, so with an empty selection this binding does not
+    // resolve at all and Ctrl+C falls through to the shell as SIGINT, exactly
+    // as before. Select text -> copies; select nothing -> interrupts.
+    {
+        "key": "ctrl+c",
+        "command": "workbench.action.terminal.copySelection",
+        "when": "terminalFocus && terminalTextSelected || terminalTextSelectedInFocused"
+    },
+    {
+        "key": "shift+enter",
+        "command": "workbench.action.terminal.sendSequence",
+        "args": {
+            "text": "\u001b\r"
+        },
+        "when": "terminalFocus"
+    }
+]

@@ -47,4 +47,4 @@ export PATH="$PATH:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_
 
 # Chrome Executable: Tells Flutter Web to target Chromium
 export CHROME_EXECUTABLE="/usr/bin/chromium"
-export PATH="$PATH:$(go env GOPATH)/bin"
+if command -v go >/dev/null; then export PATH="$PATH:$(go env GOPATH)/bin"; fi
