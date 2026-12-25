@@ -15,7 +15,7 @@ script turns a fresh Omarchy install into my setup.
 3. Open a terminal and run:
 
    ```bash
-   git clone -b quattro https://github.com/ayzrixsiev/dotfiles-arch.git
+   git clone https://github.com/ayzrixsiev/dotfiles-arch.git
    cd dotfiles-arch
    ./install.sh
    ```
@@ -29,8 +29,6 @@ script turns a fresh Omarchy install into my setup.
    ```bash
    omarchy weather location --set <city>
    ```
-
-The `-b quattro` matters: that is the branch for Omarchy 4.
 
 ### What the script does
 
