@@ -2563,10 +2563,8 @@ Item {
         suppressClick = false
         return
       }
-      if (mouse.button === Qt.LeftButton) {
-        root.cycleBackground()
-        mouse.accepted = true
-      }
+      // Stock cycles the bar background here; off, so a stray double-click
+      // can't turn the transparent bar solid.
     }
   }
 
