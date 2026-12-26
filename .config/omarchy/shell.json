@@ -36,6 +36,9 @@
           "id": "ayzrixsiev.tray"
         },
         {
+          "id": "omarchy.mv7plus"
+        },
+        {
           "horizontalMargin": 12,
           "id": "ayzrixsiev.bluetooth"
         },
@@ -55,6 +58,9 @@
       "tray": []
     },
     "position": "top"
+  },
+  "dock": {
+    "visibility": "hidden"
   },
   "idle": {
     "lock": 720,
