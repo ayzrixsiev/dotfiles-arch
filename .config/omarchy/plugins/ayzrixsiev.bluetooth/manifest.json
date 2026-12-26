@@ -12,7 +12,7 @@
     "barWidget": "Panel.qml"
   },
   "barWidget": {
-    "displayName": "Bluetooth",
+    "displayName": "My Bluetooth",
     "description": "Bluetooth device list with connect/disconnect",
     "category": "Network",
     "allowMultiple": false

@@ -99,21 +99,23 @@ Two things changed shape in Omarchy 4, and this repo follows them:
 
 ## The theme
 
-Minimalistic Omarchy is a standalone copy of Tokyo Night with its own wallpapers
-and One Dark Pro Night Flat in VS Code. It lives in `~/.config/omarchy/themes/`,
-so Omarchy updates don't touch it.
+Minimalistic Omarchy is a near-black theme with a cyan accent, using the colors
+from [Hermarchy](https://github.com/archer-clawbot/omarchy-hermarchy-theme), with
+its own wallpapers and One Dark Pro Night Flat in VS Code. It lives in
+`~/.config/omarchy/themes/`, so Omarchy updates don't touch it.
 
 `Super + Ctrl + Space` opens the wallpaper picker. To add a wallpaper, drop it in
 `~/.config/omarchy/backgrounds/minimalistic-omarchy/`.
 
 ## The bar
 
-The waybar look — a transparent bar with every module on its own rounded pill —
-rebuilt on Omarchy 4's Quickshell bar. Keeping the Omarchy bar rather than
-reinstalling waybar means the popup panels stay: clicking wifi, bluetooth or
-battery opens a real panel, and the clock opens a month calendar.
+A transparent bar with no backgrounds behind the modules, so icons and text float
+on the wallpaper. It is built on Omarchy 4's Quickshell bar, so the popup panels
+stay: clicking wifi, bluetooth or battery opens a real panel, and the clock opens
+a month calendar. For rounded pills behind each module, set `pillsEnabled: true`
+in `ayzrixsiev.bar/Bar.qml`.
 
-| Section | Pills |
+| Section | Modules |
 | --- | --- |
 | Left | Do · workspaces |
 | Center | clock |

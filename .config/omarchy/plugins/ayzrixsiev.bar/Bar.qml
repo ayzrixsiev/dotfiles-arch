@@ -58,7 +58,7 @@ Item {
   // --- waybar-style pill chrome (user customization) -------------------
   // Every module sits on its own rounded pill over a transparent bar.
   // Set pillsEnabled false to get the stock flat bar back.
-  property bool pillsEnabled: true
+  property bool pillsEnabled: false
   property real pillRadius: Style.space(10)
   property real pillInset: Style.space(2)
   property real pillGap: Style.space(6)
