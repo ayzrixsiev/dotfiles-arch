@@ -94,6 +94,7 @@ Two things changed shape in Omarchy 4, and this repo follows them:
 | `.config/hypr/xdph.conf` | Screen sharing: default picker, tokens allowed by default. |
 | `.config/Code/User/` | VS Code settings and keybindings. |
 | `.config/starship.toml` | Shell prompt. |
+| `home/.local/share/icons/Adwaita/` | Links that give Telegram's tray icon its solid plane instead of a thin outline. |
 | `home/.bashrc` | Shell setup. |
 | `home/.local/{bin,lib}/do` | The Do task popup (see below). |
 
